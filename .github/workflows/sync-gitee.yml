@@ -23,7 +23,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
@@ -49,8 +49,37 @@ jobs:
           git add -A
           if git diff --cached --quiet; then
             echo "内容没有变化，跳过提交"
+          else
+            git commit -m "sync: $(date -u '+%Y-%m-%d %H:%M') UTC"
+            git push origin HEAD:master
+          fi
+          echo "文件已同步"
+
+      - name: 生成精选多仓并推送
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          pip install --quiet requests
+          sleep 10
+          python tools/build_multi.py \
+            --cfg-dir /tmp/mirror/tvbox \
+            --out "/tmp/mirror/多仓合集.json" \
+            --gitee-base "https://gitee.com/jason0906/tvbox-mirror/raw/master/tvbox/" \
+            --gh-base "https://laomiao1234.github.io/tvbox-api-backup/tvbox/"
+          cd /tmp/mirror
+          git config user.name "github-actions[bot]"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "多仓无变化"
             exit 0
           fi
-          git commit -m "sync: $(date -u '+%Y-%m-%d %H:%M') UTC"
-          git push origin HEAD:master
-          echo "已同步到 Gitee"
+          git commit -m "chore: 更新精选多仓 $(TZ='CST-8' date +%F)"
+          for i in 1 2 3; do
+            if git push origin HEAD:master; then echo "多仓已推送 (第${i}次)"; exit 0; fi
+            git pull --rebase --autostash || true
+            sleep 5
+          done
+          echo "多仓推送失败"
+          exit 1
