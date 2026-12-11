@@ -1,0 +1,56 @@
+name: 同步到 Gitee 镜像
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tvbox/**'
+      - 'list.txt'
+      - 'livelist.txt'
+      - 'cjlist.txt'
+      - 'pylist.txt'
+  schedule:
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: gitee-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 推送到 Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          GU=jason0906
+          GR=tvbox-mirror
+          rm -rf /tmp/mirror
+          git clone --depth 1 "https://${GU}:${GITEE_TOKEN}@gitee.com/${GU}/${GR}.git" /tmp/mirror
+          rm -rf /tmp/mirror/tvbox
+          mkdir -p /tmp/mirror/tvbox
+          cp -r tvbox/. /tmp/mirror/tvbox/
+          for f in list.txt livelist.txt cjlist.txt pylist.txt SUMMARY.txt; do
+            if [ -f "$f" ]; then cp -f "$f" /tmp/mirror/; fi
+          done
+          cd /tmp/mirror
+          git config user.name "github-actions[bot]"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "内容没有变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "sync: $(date -u '+%Y-%m-%d %H:%M') UTC"
+          git push origin HEAD:master
+          echo "已同步到 Gitee"
